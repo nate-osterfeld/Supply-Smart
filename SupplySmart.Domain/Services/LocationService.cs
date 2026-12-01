@@ -679,6 +679,8 @@ namespace SupplySmart.Domain.Services
             // Match the decimal(18,2) column so an invalid price never reaches persistence.
             if (unitCost < 0 || unitCost > 9999999999999999.99m)
                 throw new ArgumentException("Unit cost must be between 0 and 9999999999999999.99.");
+            if (decimal.Round(unitCost, 2) != unitCost)
+                throw new ArgumentException("Unit cost must be expressed in whole cents.");
             if (!Enum.IsDefined((ItemType)type))
                 throw new ArgumentException("Item type must be Consumable (0) or Reusable (1).");
         }

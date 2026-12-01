@@ -11,6 +11,7 @@ public class InventoryInputValidationTests
         { false, "quantity", -1 }, { true, "quantity", int.MinValue },
         { false, "minimumThreshold", -1 }, { true, "minimumThreshold", -1 },
         { false, "unitCost", -0.01m }, { true, "unitCost", -1m },
+        { false, "unitCost", 1.235m }, { true, "unitCost", 0.004m },
         { false, "unitCost", 10000000000000000m }, { true, "unitCost", decimal.MaxValue },
         { false, "type", -1 }, { true, "type", 2 }
     };
