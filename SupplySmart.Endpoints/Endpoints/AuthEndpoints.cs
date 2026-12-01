@@ -39,7 +39,7 @@ namespace SupplySmart.Endpoints.Endpoints
             }
         }
 
-        public static async Task<Results<Ok<AuthResponseDto>, UnauthorizedHttpResult, ProblemHttpResult>> Login(
+        public static async Task<Results<Ok<AuthResponseDto>, BadRequest<object>, UnauthorizedHttpResult, ProblemHttpResult>> Login(
             LoginDto dto,
             HttpContext context,
             IAuthService authService,
@@ -50,6 +50,10 @@ namespace SupplySmart.Endpoints.Endpoints
                 var response = await authService.LoginAsync(dto);
                 BrowserSession.CompleteSignIn(context, response);
                 return TypedResults.Ok(response);
+            }
+            catch (ValidationException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
             }
             catch (UnauthorizedAccessException ex)
             {

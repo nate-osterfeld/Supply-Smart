@@ -35,6 +35,30 @@ public class AuthInputValidationTests
         Assert.Equal(0, await app.ReadDb(db => db.AuditLogs.CountAsync()));
     }
 
+    [Theory]
+    [InlineData("user1@example.test")]
+    [InlineData("missing@example.test")]
+    public async Task NullPasswordCannotRevealWhetherAnAccountExists(string email)
+    {
+        using var app = new SettingsApp();
+        using var client = app.NewClient();
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password = (string?)null });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.DoesNotContain("token", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null, "valid-password")]
+    [InlineData("not-an-email", "valid-password")]
+    [InlineData("user1@example.test", "")]
+    public async Task MalformedLoginIsRejectedBeforeAuthentication(string? email, string password)
+    {
+        using var app = new SettingsApp();
+        using var client = app.NewClient();
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task NewPassphrasesWorkAndExistingShortPasswordsRemainUsable()
     {
