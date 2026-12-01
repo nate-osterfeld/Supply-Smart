@@ -102,8 +102,6 @@ namespace SupplySmart.Integrations.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OrganizationId");
-
                     b.HasIndex("ParentContainerId");
 
                     b.HasIndex("RoomId");
@@ -176,8 +174,6 @@ namespace SupplySmart.Integrations.Migrations
 
                     b.HasIndex("ContainerId");
 
-                    b.HasIndex("OrganizationId");
-
                     b.ToTable("InventoryItems", (string)null);
                 });
 
@@ -227,6 +223,8 @@ namespace SupplySmart.Integrations.Migrations
                     b.HasIndex("OrganizationId");
 
                     b.HasIndex("SnapshotDateUtc");
+
+                    b.HasIndex("OrganizationId", "ContainerIdAtSnapshot");
 
                     b.HasIndex("OrganizationId", "InventoryItemId", "SnapshotDateUtc");
 
@@ -596,21 +594,23 @@ namespace SupplySmart.Integrations.Migrations
 
             modelBuilder.Entity("SupplySmart.Integrations.Models.Data.InventorySnapshot", b =>
                 {
+                    b.HasOne("SupplySmart.Integrations.Models.Data.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("SupplySmart.Integrations.Models.Data.Container", "ContainerAtSnapshot")
                         .WithMany()
-                        .HasForeignKey("ContainerIdAtSnapshot")
+                        .HasForeignKey("OrganizationId", "ContainerIdAtSnapshot")
+                        .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("SupplySmart.Integrations.Models.Data.InventoryItem", "InventoryItem")
                         .WithMany()
-                        .HasForeignKey("InventoryItemId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("SupplySmart.Integrations.Models.Data.Organization", "Organization")
-                        .WithMany()
-                        .HasForeignKey("OrganizationId")
+                        .HasForeignKey("OrganizationId", "InventoryItemId")
+                        .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

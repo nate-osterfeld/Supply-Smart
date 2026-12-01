@@ -292,12 +292,14 @@ namespace SupplySmart.Integrations.DbContexts
 
                 entity.HasOne(e => e.InventoryItem)
                   .WithMany()
-                  .HasForeignKey(e => e.InventoryItemId)
+                  .HasForeignKey(e => new { e.OrganizationId, e.InventoryItemId })
+                  .HasPrincipalKey(i => new { i.OrganizationId, i.Id })
                   .OnDelete(DeleteBehavior.Restrict);
 
                 entity.HasOne(e => e.ContainerAtSnapshot)
                   .WithMany()
-                  .HasForeignKey(e => e.ContainerIdAtSnapshot)
+                  .HasForeignKey(e => new { e.OrganizationId, e.ContainerIdAtSnapshot })
+                  .HasPrincipalKey(c => new { c.OrganizationId, c.Id })
                   .OnDelete(DeleteBehavior.Restrict);
 
                 entity.HasIndex(e => e.OrganizationId);
