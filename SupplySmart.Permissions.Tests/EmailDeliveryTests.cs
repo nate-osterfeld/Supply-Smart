@@ -70,6 +70,14 @@ public class EmailDeliveryTests
     }
 
     [Fact]
+    public async Task AnOldInvalidRecipientDoesNotPreventDeliveryToValidMailboxes()
+    {
+        var (_, envelope) = await CaptureMail(service => service.SendAlertEmailAsync(
+            ["missing-domain@", "purchasing@example.test"], "Inventory", "Please restock."));
+        Assert.Equal(new[] { "purchasing@example.test" }, envelope);
+    }
+
+    [Fact]
     public async Task AlertDeliveryKeepsOtherRecipientsOutOfTheMessageHeaders()
     {
         string[] recipients = ["manager@example.test", "purchasing@example.test", "partner@example.test"];

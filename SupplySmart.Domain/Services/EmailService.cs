@@ -75,11 +75,16 @@ public class EmailService : IEmailService
         await client.SendMailAsync(mailMessage);
     }
 
+    internal static bool IsAlertMailbox(string address) =>
+        address.IndexOfAny([',', '\r', '\n']) < 0 && MailAddress.TryCreate(address, out var parsed)
+        && string.Equals(address, parsed.Address, StringComparison.OrdinalIgnoreCase);
+
     public async Task SendAlertEmailAsync(IEnumerable<string> toEmails, string subject, string markdownBody)
     {
         var recipients = toEmails
-            .Where(e => !string.IsNullOrWhiteSpace(e) && e.Contains('@'))
+            .OfType<string>()
             .Select(e => e.Trim())
+            .Where(IsAlertMailbox)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -113,7 +118,7 @@ public class EmailService : IEmailService
 
         foreach (var email in recipients)
         {
-            mailMessage.Bcc.Add(email);
+            mailMessage.Bcc.Add(new MailAddress(email));
         }
 
         await client.SendMailAsync(mailMessage);

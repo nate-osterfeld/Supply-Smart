@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.ComponentModel.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -49,6 +50,7 @@ public class NotificationService : INotificationService
         UpdateNotificationTemplateRequestDto dto,
         string updatedByEmail)
     {
+        var additionalRecipients = ValidateRecipients(dto.AdditionalRecipients);
         var templates = await EnsureDefaultTemplatesAsync(organizationId);
         var target = templates.FirstOrDefault(t => t.TriggerType == dto.TriggerType);
 
@@ -64,11 +66,7 @@ public class NotificationService : INotificationService
         }
 
         target.TemplateMarkdown = dto.TemplateMarkdown;
-        target.AdditionalRecipients = string.Join(",",
-            (dto.AdditionalRecipients ?? new List<string>())
-            .Select(e => e.Trim())
-            .Where(e => !string.IsNullOrWhiteSpace(e))
-            .Distinct(StringComparer.OrdinalIgnoreCase));
+        target.AdditionalRecipients = string.Join(",", additionalRecipients);
         target.LastUpdatedBy = updatedByEmail;
         target.LastUpdatedDateUtc = DateTime.UtcNow;
 
@@ -78,7 +76,7 @@ public class NotificationService : INotificationService
 
     public async Task<int> SendTestAlertAsync(int organizationId, SendTestNotificationRequestDto dto)
     {
-        var recipients = await ResolveRecipientsAsync(organizationId, dto.AdditionalRecipients);
+        var recipients = await ResolveRecipientsAsync(organizationId, ValidateRecipients(dto.AdditionalRecipients));
         if (recipients.Count == 0) return 0;
 
         // Grab a real item from the org if available, or fall back to realistic sample data
@@ -214,17 +212,23 @@ public class NotificationService : INotificationService
             .Select(u => u.Email)
             .ToListAsync();
 
-        var combined = new HashSet<string>(adminAndManagerEmails, StringComparer.OrdinalIgnoreCase);
+        return adminAndManagerEmails.Concat(additionalEmails ?? [])
+            .OfType<string>()
+            .Select(email => email.Trim())
+            .Where(EmailService.IsAlertMailbox)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
-        if (additionalEmails != null)
-        {
-            foreach (var extra in additionalEmails.Where(e => !string.IsNullOrWhiteSpace(e)))
-            {
-                combined.Add(extra.Trim());
-            }
-        }
-
-        return combined.ToList();
+    private static List<string> ValidateRecipients(IEnumerable<string>? addresses)
+    {
+        var recipients = (addresses ?? []).OfType<string>().Select(email => email.Trim())
+            .Where(email => email.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (recipients.Any(email => !EmailService.IsAlertMailbox(email)))
+            throw new ValidationException("Enter one valid email address per recipient.");
+        if (string.Join(",", recipients).Length > 2000)
+            throw new ValidationException("The recipient list exceeds the 2,000-character storage limit.");
+        return recipients;
     }
 
     private static string ReplaceTokens(
