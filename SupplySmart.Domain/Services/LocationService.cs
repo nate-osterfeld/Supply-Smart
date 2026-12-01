@@ -403,6 +403,7 @@ namespace SupplySmart.Domain.Services
             var maxItemsQuota = org.MaxItemsQuota > 0 ? org.MaxItemsQuota : 50;
             var planName = string.IsNullOrEmpty(org.SubscriptionPlan) ? "Free" : org.SubscriptionPlan;
 
+            ValidateItemValues(dto.Quantity, dto.MinimumThreshold, dto.UnitCost, dto.Type);
             var currentItemsCount = await _context.InventoryItems
                 .CountAsync(i => i.OrganizationId == organizationId);
 
@@ -474,6 +475,11 @@ namespace SupplySmart.Domain.Services
 
             if (item == null || targetContainer == null) return false;
 
+            if (minimumThreshold < 0)
+            {
+                throw new ArgumentException("Minimum threshold cannot be negative.");
+            }
+
             int oldQty = item.Quantity;
             int moveQty = quantityToMove ?? item.Quantity;
             if (moveQty <= 0 || moveQty > item.Quantity) return false;
@@ -502,14 +508,19 @@ namespace SupplySmart.Domain.Services
             }
             else
             {
-                item.Quantity -= moveQty;
-
                 var existingTargetItem = await _context.InventoryItems
                     .FirstOrDefaultAsync(i => i.OrganizationId == organizationId
                         && i.ContainerId == targetContainerId
                         && i.Sku == item.Sku
                         && i.LotNumber == item.LotNumber
                         && i.ExpirationDate == item.ExpirationDate);
+
+                if (existingTargetItem != null && (long)existingTargetItem.Quantity + moveQty > int.MaxValue)
+                {
+                    throw new ArgumentException("The transfer would exceed the destination's maximum quantity.");
+                }
+
+                item.Quantity -= moveQty;
 
                 if (existingTargetItem != null)
                 {
@@ -565,6 +576,8 @@ namespace SupplySmart.Domain.Services
             {
                 return false;
             }
+
+            ValidateItemValues(dto.Quantity, dto.MinimumThreshold, dto.UnitCost, dto.Type);
 
             // Save quantity before change for forecasting and alerts
             var quantityBefore = item.Quantity;
@@ -663,6 +676,19 @@ namespace SupplySmart.Domain.Services
             _context.InventoryItems.Remove(item);
             await _context.SaveChangesAsync();
             return true;
+        }
+
+        private static void ValidateItemValues(int quantity, int minimumThreshold, decimal unitCost, int type)
+        {
+            if (quantity < 0)
+                throw new ArgumentException("Quantity cannot be negative.");
+            if (minimumThreshold < 0)
+                throw new ArgumentException("Minimum threshold cannot be negative.");
+            // Match the decimal(18,2) column so an invalid price never reaches persistence.
+            if (unitCost < 0 || unitCost > 9999999999999999.99m)
+                throw new ArgumentException("Unit cost must be between 0 and 9999999999999999.99.");
+            if (!Enum.IsDefined((ItemType)type))
+                throw new ArgumentException("Item type must be Consumable (0) or Reusable (1).");
         }
     }
 }
