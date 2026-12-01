@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using SupplySmart.Domain.Services;
 
@@ -8,6 +9,29 @@ namespace SupplySmart.Tests;
 
 public class EmailDeliveryTests
 {
+    [Fact]
+    public async Task InvitationNameCannotInjectALinkIntoTheSentEmail()
+    {
+        const string name = "</p><a href=\"https://phish.example.test\">Reset password</a><p>";
+        var body = await CaptureInvitation(name, "person@example.test", "ValidPassword42!");
+
+        Assert.DoesNotContain(name, body);
+        Assert.Contains("&lt;/p&gt;&lt;a href=&quot;https://phish.example.test&quot;&gt;Reset password&lt;/a&gt;&lt;p&gt;", body);
+        Assert.Contains("Access SupplySmart", body);
+        Assert.Contains("<strong>ValidPassword42!</strong>", body);
+    }
+
+    [Fact]
+    public async Task InvitationDisplaysCredentialsAndNamesAsLiteralText()
+    {
+        var body = await CaptureInvitation("Taylor & Team", "person&team@example.test", "Aa&copy;'<pw>");
+
+        Assert.Contains("Hello Taylor &amp; Team,", body);
+        Assert.Contains("<strong>person&amp;team@example.test</strong>", body);
+        Assert.Contains("<strong>Aa&amp;copy;&#39;&lt;pw&gt;</strong>", body);
+        Assert.Contains("href='https://supplysmart.example.test/login?team=one&amp;next=two'", body);
+    }
+
     [Fact]
     public async Task AlertDeliveryKeepsOtherRecipientsOutOfTheMessageHeaders()
     {
@@ -20,6 +44,24 @@ public class EmailDeliveryTests
             Assert.DoesNotContain(email, headers, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static async Task<string> CaptureInvitation(string name, string email, string password)
+    {
+        var (message, _) = await CaptureMail(service => service.SendInviteEmailAsync(email, name, password));
+        var separator = message.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        Assert.True(separator >= 0, "Expected MIME headers and a body.");
+        var headers = message[..separator];
+        var body = message[(separator + 4)..];
+        if (headers.Contains("Content-Transfer-Encoding: base64", StringComparison.OrdinalIgnoreCase))
+            return Encoding.UTF8.GetString(Convert.FromBase64String(body));
+        if (headers.Contains("Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase))
+        {
+            body = body.Replace("=\r\n", "");
+            body = Regex.Replace(body, "=([0-9A-Fa-f]{2})", match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());
+        }
+        return body;
+    }
+
+    // Capture SMTP on loopback so tests can inspect the envelope and the delivered message.
     private static async Task<(string Message, List<string> Recipients)> CaptureMail(Func<EmailService, Task> send)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
