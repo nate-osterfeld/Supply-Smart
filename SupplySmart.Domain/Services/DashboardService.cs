@@ -2,6 +2,8 @@
 using SupplySmart.Integrations.Models.DTO;
 using SupplySmart.Integrations.DbContexts;
 using SupplySmart.Integrations.Models;
+using System.Globalization;
+using System.Numerics;
 
 namespace SupplySmart.Domain.Services
 {
@@ -43,15 +45,24 @@ namespace SupplySmart.Domain.Services
             int expiringPct = totalItemsCount > 0 ? (int)Math.Round((double)expiringSoonItemsCount / totalItemsCount * 100) : 0;
             int safePct = totalItemsCount == 0 ? 0 : Math.Max(0, 100 - expiredPct - expiringPct);
 
+            // SQL Server stores prices to two decimal places. A clinic total can exceed .NET decimal.
+            BigInteger totalCents = 0;
+            foreach (var item in items)
+                totalCents += (BigInteger)(decimal.Round(item.UnitCost, 2, MidpointRounding.AwayFromZero) * 100m) * item.Quantity;
+            var whole = BigInteger.DivRem(BigInteger.Abs(totalCents), 100, out var cents);
+            var exactValue = string.Create(CultureInfo.InvariantCulture, $"{(totalCents.Sign < 0 ? "-" : "")}{whole}.{cents:00}");
+            var fitsDecimal = decimal.TryParse(exactValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
+                && value.ToString("F2", CultureInfo.InvariantCulture) == exactValue;
             return new DashboardMetricsDto
             {
-                TotalInventoryValue = items.Sum(i => i.Quantity * i.UnitCost),
+                TotalInventoryValue = fitsDecimal ? value : null,
+                TotalInventoryValueExact = exactValue,
                 ExpiringSoonCount = items
                     .Where(i => i.ExpirationDate.HasValue && i.ExpirationDate.Value > now && i.ExpirationDate.Value <= now.AddDays(ExpiringSoonDaysThreshold))
-                    .Sum(i => i.Quantity),
+                    .Sum(i => (long)i.Quantity),
                 ActiveLowStockAlertsCount = items
                     .Where(i => i.Quantity <= i.MinimumThreshold)
-                    .Sum(i => i.Quantity),
+                    .Sum(i => (long)i.Quantity),
                 PendingRestocksCount = items.Count(i => i.IsRestockPending),
                 SafeStockPercentage = safePct,
                 ExpiringSoonPercentage = expiringPct,

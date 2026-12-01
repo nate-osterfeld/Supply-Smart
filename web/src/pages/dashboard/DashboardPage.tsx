@@ -14,10 +14,13 @@ import {
 import { useDashboard } from '../../hooks/useDashboard'
 
 type ChangeType = 'positive' | 'warning' | 'critical' | 'neutral'
+const dollars = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
 type ActionType = 'checkout' | 'restock' | 'adjustment' | 'system'
 
 export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAudit: boolean; onNavigate?: (screen: string) => void }) {
   const { metrics, forecast, auditLogs, isLoadingMetrics, isLoadingForecast } = useDashboard(canReadAudit);
+
+  const inventoryValue = metrics?.totalInventoryValueExact ?? metrics?.totalInventoryValue;
 
   return (
     <div className="p-8">
@@ -30,7 +33,7 @@ export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAud
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <KPICard 
             title="Total Inventory Value" 
-            value={isLoadingMetrics ? "Loading..." : `$${(metrics?.totalInventoryValue ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} 
+            value={isLoadingMetrics ? "Loading..." : inventoryValue == null ? "Unavailable" : dollars.format(inventoryValue)}
             change="+8.2%" 
             changeType="positive" 
             icon={<Package className="size-5 text-blue-600" />} 
