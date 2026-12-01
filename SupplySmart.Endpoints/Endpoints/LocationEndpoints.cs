@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -70,7 +71,14 @@ namespace SupplySmart.Endpoints.Endpoints
             return success ? TypedResults.Ok() : TypedResults.NotFound();
         }
 
-        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult>> DeleteLocation(
+        private static bool IsSnapshotReference(DbUpdateException error) =>
+            error.GetBaseException() is SqlException { Number: 547 } sql
+            && sql.Message.Contains("FK_InventorySnapshots_", StringComparison.Ordinal);
+
+        private static ProblemHttpResult SnapshotDeleteConflict() =>
+            TypedResults.Problem("Inventory history still references this record.", statusCode: StatusCodes.Status409Conflict);
+
+        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> DeleteLocation(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             int locationId)
@@ -82,8 +90,15 @@ namespace SupplySmart.Endpoints.Endpoints
                 return TypedResults.Unauthorized();
             }
 
-            var success = await locationService.DeleteLocationAsync(orgId, locationId, userEmail);
-            return success ? TypedResults.Ok() : TypedResults.NotFound();
+            try
+            {
+                var success = await locationService.DeleteLocationAsync(orgId, locationId, userEmail);
+                return success ? TypedResults.Ok() : TypedResults.NotFound();
+            }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
+            }
         }
 
         public static async Task<Results<Ok<IEnumerable<InventoryItemDto>>, UnauthorizedHttpResult, ProblemHttpResult>> GetContainerItems(
@@ -169,6 +184,10 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.DeleteRoomAsync(orgId, roomId);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error deleting room.");
@@ -234,6 +253,10 @@ namespace SupplySmart.Endpoints.Endpoints
 
                 var success = await locationService.DeleteContainerAsync(orgId, containerId);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
+            }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
             }
             catch (Exception ex)
             {
@@ -360,6 +383,8 @@ namespace SupplySmart.Endpoints.Endpoints
             }
             catch (Exception ex)
             {
+                if (ex is DbUpdateException update && IsSnapshotReference(update))
+                    return SnapshotDeleteConflict();
                 logger.LogError(ex, "Error deleting item.");
                 return TypedResults.Problem("An unexpected error occurred.");
             }
