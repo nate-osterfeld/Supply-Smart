@@ -38,11 +38,10 @@ namespace SupplySmart.Domain.Services
 
             int expiredItemsCount = items.Count(i => i.ExpirationDate.HasValue && i.ExpirationDate.Value <= now);
             int expiringSoonItemsCount = items.Count(i => i.ExpirationDate.HasValue && i.ExpirationDate.Value > now && i.ExpirationDate.Value <= now.AddDays(ExpiringSoonDaysThreshold));
-            int safeItemsCount = totalItemsCount - expiredItemsCount - expiringSoonItemsCount;
 
             int expiredPct = totalItemsCount > 0 ? (int)Math.Round((double)expiredItemsCount / totalItemsCount * 100) : 0;
             int expiringPct = totalItemsCount > 0 ? (int)Math.Round((double)expiringSoonItemsCount / totalItemsCount * 100) : 0;
-            int safePct = Math.Max(0, 100 - expiredPct - expiringPct);
+            int safePct = totalItemsCount == 0 ? 0 : Math.Max(0, 100 - expiredPct - expiringPct);
 
             return new DashboardMetricsDto
             {

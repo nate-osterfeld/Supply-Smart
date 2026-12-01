@@ -83,7 +83,7 @@ export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAud
               <p className="mt-1 text-sm text-slate-500">Health status of your inventory</p>
             </div>
             <div className="flex flex-col gap-6 p-6">
-              <HealthBar label="Safe Stock" percentage={isLoadingMetrics ? 0 : (metrics?.safeStockPercentage ?? 100)} color="emerald" />
+              <HealthBar label="Safe Stock" percentage={metrics?.safeStockPercentage ?? 0} color="emerald" />
               <HealthBar label="Expiring Soon" percentage={isLoadingMetrics ? 0 : (metrics?.expiringSoonPercentage ?? 0)} color="amber" />
               <HealthBar label="Expired" percentage={isLoadingMetrics ? 0 : (metrics?.expiredPercentage ?? 0)} color="rose" />
             </div>
