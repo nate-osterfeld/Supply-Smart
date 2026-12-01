@@ -9,7 +9,7 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     environment:
-      name: prod
+      name: production
       url: ${{ vars.FRONTEND_URL || steps.get_url.outputs.app_url }}
     steps:
       - name: Checkout repository
