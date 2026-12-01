@@ -394,24 +394,10 @@ namespace SupplySmart.Domain.Services
 
             if (container == null) return null;
 
-            var org = await _context.Organizations
-                .AsNoTracking()
-                .FirstOrDefaultAsync(o => o.Id == organizationId);
-
-            if (org == null) throw new InvalidOperationException("Organization not found.");
-
-            var maxItemsQuota = org.MaxItemsQuota > 0 ? org.MaxItemsQuota : 50;
-            var planName = string.IsNullOrEmpty(org.SubscriptionPlan) ? "Free" : org.SubscriptionPlan;
-
             ValidateItemValues(dto.Quantity, dto.MinimumThreshold, dto.UnitCost, dto.Type);
-            var currentItemsCount = await _context.InventoryItems
-                .CountAsync(i => i.OrganizationId == organizationId);
-
-            if (currentItemsCount >= maxItemsQuota)
-            {
-                throw new InvalidOperationException(
-                    $"You have reached the maximum inventory item limit ({maxItemsQuota} items) for your current {planName} Plan. Please upgrade your subscription in Workspace Settings to add more items.");
-            }
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            var organization = await GetOrganizationForItemAllocationAsync(organizationId);
+            await EnsureItemQuotaAvailableAsync(organization);
 
             var item = new InventoryItem
             {
@@ -442,6 +428,8 @@ namespace SupplySmart.Domain.Services
 
             await _context.SaveChangesAsync();
 
+            await transaction.CommitAsync();
+
             // Check if newly added item starts out below threshold or out of stock
             await _notificationService.CheckAndTriggerItemStockAlertAsync(organizationId, dto.Quantity + 1, item);
 
@@ -463,6 +451,7 @@ namespace SupplySmart.Domain.Services
 
         public async Task<bool> MoveItemAsync(int organizationId, int itemId, int targetContainerId, int? quantityToMove, int? minimumThreshold, string userEmail)
         {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var item = await _context.ItemsInClinicStorage(organizationId)
                 .Include(i => i.Container)
                 .ThenInclude(c => c.Room)
@@ -508,6 +497,7 @@ namespace SupplySmart.Domain.Services
             }
             else
             {
+                var organization = await GetOrganizationForItemAllocationAsync(organizationId);
                 var existingTargetItem = await _context.InventoryItems
                     .FirstOrDefaultAsync(i => i.OrganizationId == organizationId
                         && i.ContainerId == targetContainerId
@@ -518,6 +508,11 @@ namespace SupplySmart.Domain.Services
                 if (existingTargetItem != null && (long)existingTargetItem.Quantity + moveQty > int.MaxValue)
                 {
                     throw new ArgumentException("The transfer would exceed the destination's maximum quantity.");
+                }
+
+                if (existingTargetItem is null)
+                {
+                    await EnsureItemQuotaAvailableAsync(organization);
                 }
 
                 item.Quantity -= moveQty;
@@ -555,6 +550,7 @@ namespace SupplySmart.Domain.Services
             }
 
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             // Trigger stock alert if partial transfer leaves the source bin running low
             if (moveQty < oldQty)
@@ -690,5 +686,29 @@ namespace SupplySmart.Domain.Services
             if (!Enum.IsDefined((ItemType)type))
                 throw new ArgumentException("Item type must be Consumable (0) or Reusable (1).");
         }
+
+        private Task<Organization> GetOrganizationForItemAllocationAsync(int organizationId)
+        {
+            // Hold one update lock per clinic until the stock row and its audit entry commit.
+            // SQLite already takes a writer lock when this transaction starts.
+            var organizations = _context.Database.IsSqlServer()
+                ? _context.Organizations.FromSql($"SELECT * FROM [Organizations] WITH (UPDLOCK) WHERE [Id] = {organizationId}")
+                : _context.Organizations.Where(o => o.Id == organizationId);
+            return organizations.AsNoTracking().SingleAsync();
+        }
+
+        private async Task EnsureItemQuotaAvailableAsync(Organization org)
+        {
+            var maxItemsQuota = org.MaxItemsQuota > 0 ? org.MaxItemsQuota : 50;
+            var planName = string.IsNullOrEmpty(org.SubscriptionPlan) ? "Free" : org.SubscriptionPlan;
+            var currentItemsCount = await _context.InventoryItems.CountAsync(i => i.OrganizationId == org.Id);
+            if (currentItemsCount >= maxItemsQuota)
+            {
+                throw new InventoryQuotaExceededException(
+                    $"You have reached the maximum inventory item limit ({maxItemsQuota} items) for your current {planName} Plan. Please upgrade your subscription in Workspace Settings to add more items.");
+            }
+        }
     }
+
+    public sealed class InventoryQuotaExceededException(string message) : InvalidOperationException(message) { }
 }

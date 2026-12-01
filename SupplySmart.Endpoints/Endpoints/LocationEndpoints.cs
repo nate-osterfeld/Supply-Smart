@@ -257,6 +257,10 @@ namespace SupplySmart.Endpoints.Endpoints
                 var item = await locationService.AddItemAsync(orgId, containerId, dto, userEmail);
                 return item is null ? StorageParentNotFound() : TypedResults.Ok(item);
             }
+            catch (InventoryQuotaExceededException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
+            }
             catch (ArgumentException ex)
             {
                 return TypedResults.BadRequest<object>(new { message = ex.Message });
@@ -283,6 +287,10 @@ namespace SupplySmart.Endpoints.Endpoints
 
                 var success = await locationService.MoveItemAsync(orgId, itemId, dto.TargetContainerId, dto.Quantity, dto.MinimumThreshold, userEmail);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
+            }
+            catch (InventoryQuotaExceededException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
             }
             catch (ArgumentException ex)
             {
