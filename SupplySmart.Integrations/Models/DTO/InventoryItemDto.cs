@@ -3,6 +3,7 @@
     public class InventoryItemDto
     {
         public int Id { get; set; }
+        public Guid Revision { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Sku { get; set; } = string.Empty;
         public string LotNumber { get; set; } = string.Empty;

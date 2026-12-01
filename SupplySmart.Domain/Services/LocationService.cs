@@ -156,6 +156,7 @@ namespace SupplySmart.Domain.Services
                 return new InventoryItemDto
                 {
                     Id = i.Id,
+                    Revision = i.Revision,
                     Name = i.Name,
                     Sku = i.Sku,
                     LotNumber = i.LotNumber,
@@ -410,6 +411,7 @@ namespace SupplySmart.Domain.Services
             return new InventoryItemDto
             {
                 Id = item.Id,
+                Revision = item.Revision,
                 Name = item.Name,
                 Sku = item.Sku,
                 LotNumber = item.LotNumber,
@@ -563,6 +565,12 @@ namespace SupplySmart.Domain.Services
 
             // Save quantity before change for forecasting and alerts
             var quantityBefore = item.Quantity;
+            if (dto.ExpectedRevision is Guid expected && item.Revision != expected)
+                throw new DbUpdateConcurrencyException("The item has changed since it was opened.");
+            if (dto.ExpectedQuantity.HasValue && dto.ExpectedQuantity.Value != quantityBefore)
+            {
+                throw new DbUpdateConcurrencyException("The quantity has changed since the item was opened.");
+            }
             var quantityAfter = dto.Quantity;
             var quantityChange = quantityAfter - quantityBefore;
 
@@ -589,6 +597,8 @@ namespace SupplySmart.Domain.Services
             item.MinimumThreshold = dto.MinimumThreshold;
             item.UnitCost = dto.UnitCost;
             item.Category = !string.IsNullOrEmpty(dto.Category) ? dto.Category : "General";
+            // Check the original quantity even when every submitted field matches our snapshot.
+            _context.Entry(item).Property(i => i.Quantity).IsModified = true;
 
             var locationContext = item.Container != null
                 ? $"{item.Container.Room.Name} › {item.Container.Name}"

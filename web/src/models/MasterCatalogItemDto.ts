@@ -1,5 +1,6 @@
 export interface MasterCatalogItemDto {
     id: number;
+    revision?: string;
     name: string;
     sku: string;
     category: string;

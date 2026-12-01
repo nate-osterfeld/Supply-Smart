@@ -27,11 +27,8 @@ namespace SupplySmart.Integrations.DbContexts
 
         public SupplySmartDbContext(
             DbContextOptions<SupplySmartDbContext> options
-        ) : base(options)
+        ) : this(options, new HttpContextAccessor())
         {
-            _httpContextAccessor = new HttpContextAccessor();
-            ChangeTracker.StateChanged += UpdateTimestamps;
-            ChangeTracker.Tracked += UpdateTimestamps;
         }
 
         public SupplySmartDbContext(
@@ -40,8 +37,15 @@ namespace SupplySmart.Integrations.DbContexts
         ) : base(options)
         {
             _httpContextAccessor = httpContextAccessor;
+            SavingChanges += UpdateInventoryRevisions;
             ChangeTracker.StateChanged += UpdateTimestamps;
             ChangeTracker.Tracked += UpdateTimestamps;
+        }
+
+        private void UpdateInventoryRevisions(object? sender, SavingChangesEventArgs args)
+        {
+            foreach (var entry in ChangeTracker.Entries<InventoryItem>().Where(entry => entry.State == EntityState.Modified))
+                entry.Property(item => item.Revision).CurrentValue = Guid.NewGuid();
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -147,6 +151,9 @@ namespace SupplySmart.Integrations.DbContexts
                 entity.Property(e => e.Id).ValueGeneratedOnAdd();
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(250);
                 entity.Property(e => e.Sku).IsRequired().HasMaxLength(100);
+                // Reject a stock write if another request changed the quantity we read.
+                entity.Property(e => e.Quantity).IsConcurrencyToken();
+                entity.Property(e => e.Revision).IsConcurrencyToken();
                 entity.Property(e => e.UnitCost)
                       .HasColumnType("decimal(18,2)");
 

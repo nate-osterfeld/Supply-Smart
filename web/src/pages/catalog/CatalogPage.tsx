@@ -2,6 +2,7 @@ import { useMemo, useState, useRef, useEffect, type ReactNode } from 'react'
 import AuditLedger from '../../components/AuditLedger'
 import { useCatalog } from '../../hooks/useCatalog'
 import { useStorage } from '../../hooks/useStorage'
+import type { MasterCatalogItemDto } from '../../models'
 import { expirationForSave, expirationInputValue } from '../../models/itemExpiration'
 
 type IconName = 'grid' | 'boxes' | 'file' | 'package' | 'clipboard' | 'settings' | 'chevron' | 'menu' | 'plus' | 'search' | 'sliders' | 'shield' | 'arrow' | 'more' | 'clock' | 'archive' | 'pencil'
@@ -68,8 +69,7 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
 
   // Edit Item Modal States
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [editingItemId, setEditingItemId] = useState<number | null>(null)
-  const [editingExpiration, setEditingExpiration] = useState<string | null>(null)
+  const [editingItem, setEditingItem] = useState<MasterCatalogItemDto | null>(null)
   const [itemName, setItemName] = useState('')
   const [itemSku, setItemSku] = useState('')
   const [itemLot, setItemLot] = useState('')
@@ -111,14 +111,13 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
     )
   }
 
-  const handleOpenEditModal = (item: any) => {
-    setEditingItemId(item.id)
+  const handleOpenEditModal = (item: MasterCatalogItemDto) => {
+    setEditingItem(item)
     setItemName(item.name || '')
     setItemSku(item.sku || '')
     setItemCategory(item.category || 'General')
     setItemLot(item.lotNumber || 'LOT-DEFAULT')
     
-    setEditingExpiration(item.expirationTimestamp ?? null)
     setItemExp(expirationInputValue(item))
     
     setItemQty(item.quantity ?? 10)
@@ -129,7 +128,7 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
   }
 
   const handleSaveEditedItem = async () => {
-    if (editingItemId === null || !itemName.trim()) return
+    if (editingItem === null || !itemName.trim()) return
     try {
       const payload = {
         name: itemName,
@@ -137,21 +136,21 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
         category: itemCategory || 'General',
         lotNumber: itemLot || 'LOT-DEFAULT',
         quantity: Number(itemQty),
+        expectedQuantity: editingItem.quantity,
+        expectedRevision: editingItem.revision,
         globalThreshold: 50,
         minimumThreshold: itemMinThreshold === '' ? 5 : Number(itemMinThreshold),
         unitCost: itemCost === '' ? 0 : Number(itemCost),
         type: Number(itemType),
-        expirationDate: Number(itemType) === 0 ? expirationForSave(itemExp, editingExpiration) : null
+        expirationDate: Number(itemType) === 0 ? expirationForSave(itemExp, editingItem?.expirationTimestamp) : null
       }
 
-      if (updateItem) {
-        await updateItem({ itemId: editingItemId, dto: payload })
-      }
+      await updateItem({ itemId: editingItem.id, dto: payload })
       setIsEditModalOpen(false)
       notify(`Successfully updated ${itemName}`)
     } catch (error) {
       console.error('Failed to update item:', error)
-      notify('Failed to update item')
+      notify(error instanceof Error ? error.message : 'Failed to update item')
     }
   }
 

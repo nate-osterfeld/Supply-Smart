@@ -39,6 +39,7 @@ namespace SupplySmart.Domain.Services
                 return new MasterCatalogItemDto
                 {
                     Id = i.Id,
+                    Revision = i.Revision,
                     Name = i.Name,
                     Sku = i.Sku,
                     Category = !string.IsNullOrEmpty(i.Category) ? i.Category : "General",

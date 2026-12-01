@@ -1,5 +1,6 @@
 export interface InventoryItemDto {
     id: number;
+    revision?: string;
     name: string;
     sku: string;
     lotNumber: string;
