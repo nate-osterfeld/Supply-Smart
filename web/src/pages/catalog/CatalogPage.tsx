@@ -2,6 +2,7 @@ import { useMemo, useState, useRef, useEffect, type ReactNode } from 'react'
 import AuditLedger from '../../components/AuditLedger'
 import { useCatalog } from '../../hooks/useCatalog'
 import { useStorage } from '../../hooks/useStorage'
+import { expirationForSave, expirationInputValue } from '../../models/itemExpiration'
 
 type IconName = 'grid' | 'boxes' | 'file' | 'package' | 'clipboard' | 'settings' | 'chevron' | 'menu' | 'plus' | 'search' | 'sliders' | 'shield' | 'arrow' | 'more' | 'clock' | 'archive' | 'pencil'
 
@@ -68,6 +69,7 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
   // Edit Item Modal States
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [editingItemId, setEditingItemId] = useState<number | null>(null)
+  const [editingExpiration, setEditingExpiration] = useState<string | null>(null)
   const [itemName, setItemName] = useState('')
   const [itemSku, setItemSku] = useState('')
   const [itemLot, setItemLot] = useState('')
@@ -116,14 +118,8 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
     setItemCategory(item.category || 'General')
     setItemLot(item.lotNumber || 'LOT-DEFAULT')
     
-    let formattedDate = ''
-    if (item.expirationDate && item.expirationDate !== 'N/A') {
-      const parsedDate = new Date(item.expirationDate)
-      if (!isNaN(parsedDate.getTime())) {
-        formattedDate = parsedDate.toISOString().split('T')[0]
-      }
-    }
-    setItemExp(formattedDate)
+    setEditingExpiration(item.expirationTimestamp ?? null)
+    setItemExp(expirationInputValue(item))
     
     setItemQty(item.quantity ?? 10)
     setItemMinThreshold(item.minimumThreshold ?? 2)
@@ -145,7 +141,7 @@ export default function CatalogPage({ canReadAudit, tab, onChangeTab }: {
         minimumThreshold: itemMinThreshold === '' ? 5 : Number(itemMinThreshold),
         unitCost: itemCost === '' ? 0 : Number(itemCost),
         type: Number(itemType),
-        expirationDate: Number(itemType) === 0 && itemExp ? new Date(itemExp).toISOString() : null
+        expirationDate: Number(itemType) === 0 ? expirationForSave(itemExp, editingExpiration) : null
       }
 
       if (updateItem) {
