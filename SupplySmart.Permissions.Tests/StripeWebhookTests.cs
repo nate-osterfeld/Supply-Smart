@@ -111,7 +111,41 @@ public class StripeWebhookTests
         Assert.Equal(0, await billing.App.ReadDb(db => db.AuditLogs.CountAsync()));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("t=1,v1=unrecognized")]
+    public async Task UnverifiedNotificationsReceiveAGenericClientError(string? signature)
+    {
+        using var billing = new StripeBillingFixture();
+        using var client = billing.App.NewClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/stripe/webhook")
+        {
+            Content = JsonContent.Create(new { id = "evt_fixture", @object = "event" })
+        };
+        if (signature is not null) request.Headers.Add("Stripe-Signature", signature);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Invalid Stripe notification.", await response.Content.ReadFromJsonAsync<string>());
+        Assert.Equal(0, await billing.App.ReadDb(db => db.AuditLogs.CountAsync()));
+    }
 
+    [Fact]
+    public async Task AProviderOutageCanBeRetriedWithoutExposingItsDiagnostics()
+    {
+        using var billing = new StripeBillingFixture();
+        await billing.LinkClinic();
+        var subscription = StripeBillingFixture.Subscription("sub_current");
+        billing.StripeResource("subscriptions/sub_current", subscription);
+        billing.BeforeStripeReply = () => throw new HttpRequestException("Local provider diagnostic.");
+        using var outage = await billing.Deliver("customer.subscription.updated", subscription);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, outage.StatusCode);
+        Assert.Empty(await outage.Content.ReadAsStringAsync());
+        Assert.Equal(0, await billing.App.ReadDb(db => db.AuditLogs.CountAsync()));
+        billing.BeforeStripeReply = null;
+        using var retry = await billing.Deliver("customer.subscription.updated", subscription);
+        retry.EnsureSuccessStatusCode();
+        Assert.Equal(1, await billing.App.ReadDb(db => db.AuditLogs.CountAsync()));
+    }
 }
 
 internal sealed class StripeBillingFixture : IDisposable
