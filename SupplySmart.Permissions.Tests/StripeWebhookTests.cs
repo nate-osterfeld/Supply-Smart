@@ -13,6 +13,92 @@ using BillingService = SupplySmart.Domain.Services.SubscriptionService;
 
 namespace SupplySmart.Tests;
 
+public class StripeWebhookTests
+{
+    [Theory]
+    [InlineData("customer.subscription.deleted", "cus_first", "sub_previous", "Professional")]
+    [InlineData("customer.subscription.updated", "cus_first", "sub_previous", "Professional")]
+    [InlineData("customer.subscription.deleted", "cus_second", "sub_current", "Professional")]
+    [InlineData("customer.subscription.deleted", "", "sub_current", "Professional")]
+    [InlineData("customer.subscription.deleted", "cus_first", "sub_current", "Free")]
+    [InlineData("customer.subscription.updated", "cus_first", "sub_current", "Starter")]
+    public async Task OnlyTheLinkedSubscriptionCanChangeClinicEntitlements(
+        string eventType, string customer, string subscription, string expectedPlan)
+    {
+        using var billing = new StripeBillingFixture();
+        await billing.LinkClinic();
+        billing.StripeResource("subscriptions/sub_current", StripeBillingFixture.Subscription("sub_current"));
+        using var response = await billing.Deliver(eventType, new
+        {
+            id = subscription, @object = "subscription", customer,
+            status = eventType.EndsWith(".deleted") ? "canceled" : "active",
+            items = new { data = new[] { new { price = new { id = "price_starter" } } } }
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await billing.App.ReadDb(async db =>
+        {
+            var org = await db.Organizations.SingleAsync(o => o.Id == 1);
+            Assert.Equal(expectedPlan, org.SubscriptionPlan);
+            Assert.Equal(expectedPlan switch { "Free" => 50, "Starter" => 250, _ => 1500 }, org.MaxItemsQuota);
+            Assert.Equal("Free", (await db.Organizations.SingleAsync(o => o.Id == 2)).SubscriptionPlan);
+            Assert.Equal(expectedPlan == "Professional" ? 0 : 1, await db.AuditLogs.CountAsync());
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task DelayedUpdateUsesTheCurrentProviderPrice()
+    {
+        using var billing = new StripeBillingFixture();
+        await billing.LinkClinic();
+        billing.StripeResource("subscriptions/sub_current", StripeBillingFixture.Subscription("sub_current", price: "price_starter"));
+        using var response = await billing.Deliver("customer.subscription.updated",
+            StripeBillingFixture.Subscription("sub_current", price: "price_enterprise"));
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("Starter", await billing.App.ReadDb(db => db.Organizations.Where(o => o.Id == 1).Select(o => o.SubscriptionPlan).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task AnUpdateAlreadyInFlightCannotUndoACommittedCancellation()
+    {
+        using var billing = new StripeBillingFixture();
+        await billing.LinkClinic();
+        var active = StripeBillingFixture.Subscription("sub_current");
+        var canceled = StripeBillingFixture.Subscription("sub_current", status: "canceled");
+        billing.StripeResource("subscriptions/sub_current", active);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        billing.BeforeStripeReply = () =>
+        {
+            reading.TrySetResult();
+            return resume.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        };
+        var pending = billing.Deliver("customer.subscription.updated", active);
+        try
+        {
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using var deletion = await billing.Deliver("customer.subscription.deleted", canceled);
+            deletion.EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+        using var stale = await pending;
+        Assert.False(stale.IsSuccessStatusCode);
+        billing.StripeResource("subscriptions/sub_current", canceled);
+        using var retry = await billing.Deliver("customer.subscription.updated", active);
+        retry.EnsureSuccessStatusCode();
+        await billing.App.ReadDb(async db =>
+        {
+            var org = await db.Organizations.SingleAsync(o => o.Id == 1);
+            Assert.Equal(("Free", "Canceled", 50), (org.SubscriptionPlan, org.SubscriptionStatus, org.MaxItemsQuota));
+            Assert.Equal(1, await db.AuditLogs.CountAsync());
+            return 0;
+        });
+    }
+}
+
 internal sealed class StripeBillingFixture : IDisposable
 {
     private readonly string signingSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
