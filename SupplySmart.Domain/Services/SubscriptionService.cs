@@ -10,6 +10,8 @@ using SupplySmart.Integrations.Models.DTO;
 
 namespace SupplySmart.Domain.Services
 {
+    public sealed class StripeWebhookConfigurationException() : InvalidOperationException("Stripe webhook signing is not configured.") { }
+
     public interface ISubscriptionService
     {
         Task<SubscriptionDetailsDto> GetSubscriptionDetailsAsync(int organizationId);
@@ -206,7 +208,7 @@ namespace SupplySmart.Domain.Services
 
         public async Task HandleStripeWebhookAsync(string jsonPayload, string stripeSignatureHeader)
         {
-            if (string.IsNullOrWhiteSpace(_webhookSecret)) return;
+            if (string.IsNullOrWhiteSpace(_webhookSecret)) throw new StripeWebhookConfigurationException();
             var stripeEvent = EventUtility.ConstructEvent(jsonPayload, stripeSignatureHeader, _webhookSecret);
 
             if (stripeEvent.Type is "checkout.session.completed" or "checkout.session.async_payment_succeeded")

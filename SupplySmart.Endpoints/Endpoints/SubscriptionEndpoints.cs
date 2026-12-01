@@ -147,6 +147,10 @@ public abstract class SubscriptionEndpoints
             await subscriptionService.HandleStripeWebhookAsync(json, signatureHeader);
             return Results.Ok();
         }
+        catch (StripeWebhookConfigurationException)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error processing Stripe webhook.");
