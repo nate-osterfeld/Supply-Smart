@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.ComponentModel.DataAnnotations;
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -54,6 +55,10 @@ public abstract class NotificationEndpoints
             var updated = await notificationService.UpdateTemplateAsync(orgId, dto, userEmail);
             return TypedResults.Ok(updated);
         }
+        catch (ValidationException ex)
+        {
+            return TypedResults.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error updating notification template.");
@@ -75,6 +80,10 @@ public abstract class NotificationEndpoints
 
             var count = await notificationService.SendTestAlertAsync(orgId, dto);
             return TypedResults.Ok((object)new { recipientCount = count });
+        }
+        catch (ValidationException ex)
+        {
+            return TypedResults.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }
         catch (Exception ex)
         {

@@ -4,6 +4,8 @@ export interface UpdateItemDto {
   lotNumber: string;
   expirationDate?: string | null;
   quantity: number;
+  expectedQuantity?: number;
+  expectedRevision?: string;
   minimumThreshold: number;
   unitCost: number;
   category: string;

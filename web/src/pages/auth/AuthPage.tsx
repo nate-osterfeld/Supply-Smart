@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useAuth } from '../../hooks/useAuth';
+import { billingReturnSearch } from '../../api/browserSession';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useNavigate } from 'react-router-dom';
 import type { LocationDto } from '../../models';
@@ -43,16 +44,18 @@ export default function AuthPage() {
   const navigate = useNavigate();
   const { login, register } = useAuth();
   const user = useCurrentUser();
+  const workspaceUrl = '/dashboard' + billingReturnSearch(window.location.search);
 
   useEffect(() => {
     const locationId = Number(sessionStorage.getItem('supplysmart_location_id'));
     if (user?.locations.some(location => location.id === locationId)) {
-      navigate('/dashboard', { replace: true });
+      navigate(workspaceUrl, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, workspaceUrl]);
   
   const step = user ? 'locations' : 'auth';
   const [mode, setMode] = useState<'sign-in' | 'create'>('sign-in');
+  const formError = mode === 'sign-in' ? login.error : register.error;
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
   // Form inputs
@@ -78,7 +81,7 @@ export default function AuthPage() {
   const handleLaunchWorkspace = () => {
     if (!selectedLocationId) return;
     sessionStorage.setItem('supplysmart_location_id', selectedLocationId.toString());
-    navigate('/dashboard');
+    navigate(workspaceUrl);
   };
 
   return (
@@ -108,7 +111,7 @@ export default function AuthPage() {
                   <button 
                     key={item} 
                     type="button" 
-                    onClick={() => setMode(item)} 
+                    onClick={() => { login.reset(); register.reset(); setMode(item); }}
                     className={`rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
                       mode === item ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-900 dark:text-blue-400' : 'text-slate-500'
                     }`}
@@ -179,7 +182,9 @@ export default function AuthPage() {
                   </button>
                 </div>
 
-                <button 
+                {formError && <p role="alert" className="text-sm text-red-700">{formError.message}</p>}
+
+                <button
                   className="mt-1 flex h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50" 
                   type="submit"
                   disabled={login.isPending || register.isPending}

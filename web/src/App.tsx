@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthService } from './api/AuthService';
-import { sessionChanged } from './api/browserSession';
+import { billingReturnSearch, sessionChanged } from './api/browserSession';
 import { useCurrentUser } from './hooks/useCurrentUser';
 import { 
   LayoutDashboard, 
@@ -27,7 +27,12 @@ import ForecastPage from './pages/forecast/ForecastPage';
 export default function App() {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
-  const [currentScreen, setCurrentScreen] = useState<string>('dashboard');
+  const billingReturn = billingReturnSearch(window.location.search);
+  const [currentScreen, setCurrentScreen] = useState<string>(() => user?.role === 'Admin' && billingReturn ? 'settings' : 'dashboard');
+  useEffect(() => {
+    if (user && user.role !== 'Admin' && billingReturn)
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, [user, billingReturn]);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
 
@@ -81,7 +86,7 @@ export default function App() {
             <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Workspace</p>
             <nav className="flex flex-col gap-1">
               {workspaceItems.map(({ id, label, icon: Icon }) => {
-                const active = currentScreen === id;
+                const active = currentScreen === id || (id === 'catalog' && currentScreen === 'audit');
                 return (
                   <button
                     key={id}
@@ -192,9 +197,11 @@ export default function App() {
         <main className="flex-1 overflow-y-auto bg-[#f7f8fa] p-8">
           {currentScreen === 'dashboard' && <DashboardPage canReadAudit={canReadAudit} onNavigate={navigateTo} />}
           {currentScreen === 'storage' && <StoragePage />}
-          {currentScreen === 'catalog' && <CatalogPage canReadAudit={canReadAudit} />}
+          {(currentScreen === 'catalog' || currentScreen === 'audit') && (
+            <CatalogPage canReadAudit={canReadAudit} tab={currentScreen} onChangeTab={navigateTo} />
+          )}
           {currentScreen === 'reports' && <ReportsPage canReadAudit={canReadAudit} />}
-          {currentScreen === 'settings' && <SettingsPage />}
+          {currentScreen === 'settings' && isAdmin && <SettingsPage />}
           {currentScreen === 'forecast' && <ForecastPage />}
         </main>
       </div>

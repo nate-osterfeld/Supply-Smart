@@ -14,10 +14,13 @@ import {
 import { useDashboard } from '../../hooks/useDashboard'
 
 type ChangeType = 'positive' | 'warning' | 'critical' | 'neutral'
+const dollars = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' })
 type ActionType = 'checkout' | 'restock' | 'adjustment' | 'system'
 
 export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAudit: boolean; onNavigate?: (screen: string) => void }) {
   const { metrics, forecast, auditLogs, isLoadingMetrics, isLoadingForecast } = useDashboard(canReadAudit);
+
+  const inventoryValue = metrics?.totalInventoryValueExact ?? metrics?.totalInventoryValue;
 
   return (
     <div className="p-8">
@@ -30,7 +33,7 @@ export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAud
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <KPICard 
             title="Total Inventory Value" 
-            value={isLoadingMetrics ? "Loading..." : `$${(metrics?.totalInventoryValue ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} 
+            value={isLoadingMetrics ? "Loading..." : inventoryValue == null ? "Unavailable" : dollars.format(inventoryValue)}
             change="+8.2%" 
             changeType="positive" 
             icon={<Package className="size-5 text-blue-600" />} 
@@ -83,7 +86,7 @@ export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAud
               <p className="mt-1 text-sm text-slate-500">Health status of your inventory</p>
             </div>
             <div className="flex flex-col gap-6 p-6">
-              <HealthBar label="Safe Stock" percentage={isLoadingMetrics ? 0 : (metrics?.safeStockPercentage ?? 100)} color="emerald" />
+              <HealthBar label="Safe Stock" percentage={metrics?.safeStockPercentage ?? 0} color="emerald" />
               <HealthBar label="Expiring Soon" percentage={isLoadingMetrics ? 0 : (metrics?.expiringSoonPercentage ?? 0)} color="amber" />
               <HealthBar label="Expired" percentage={isLoadingMetrics ? 0 : (metrics?.expiredPercentage ?? 0)} color="rose" />
             </div>
@@ -151,10 +154,10 @@ export default function DashboardPage({ onNavigate, canReadAudit }: { canReadAud
               </tbody>
             </table>
             <button 
-              onClick={() => onNavigate?.('catalog')}
+              onClick={() => onNavigate?.('audit')}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50"
             >
-              View Full Audit Log <ChevronRight className="size-4" />
+              View audit history <ChevronRight className="size-4" />
             </button>
           </div>
         </section>}

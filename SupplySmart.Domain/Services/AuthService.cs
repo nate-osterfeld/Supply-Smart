@@ -107,6 +107,7 @@ namespace SupplySmart.Domain.Services
 
         public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
         {
+            Validator.ValidateObject(dto, new ValidationContext(dto), validateAllProperties: true);
             var user = await _userRepo.GetByConditionAsync(u => u.Email == dto.Email, includes: new[] { "Organization" });
             if (user == null)
             {

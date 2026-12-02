@@ -1,5 +1,6 @@
 export interface DashboardMetricsDto {
-    totalInventoryValue: number;
+    totalInventoryValue: number | null;
+    totalInventoryValueExact?: `${number}`;
     expiringSoonCount: number;
     activeLowStockAlertsCount: number;
     pendingRestocksCount: number;

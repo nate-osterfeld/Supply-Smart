@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SupplySmart.Domain.Services;
 using SupplySmart.Integrations.Models.DTO;
@@ -10,6 +12,9 @@ namespace SupplySmart.Endpoints.Endpoints
 {
     public abstract class LocationEndpoints
     {
+        private static ProblemHttpResult StorageParentNotFound() =>
+            TypedResults.Problem(title: "Storage parent not found.", statusCode: StatusCodes.Status404NotFound);
+
         public static async Task<Results<Ok<IEnumerable<LocationDto>>, UnauthorizedHttpResult, ProblemHttpResult>> GetLocations(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
@@ -66,7 +71,14 @@ namespace SupplySmart.Endpoints.Endpoints
             return success ? TypedResults.Ok() : TypedResults.NotFound();
         }
 
-        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult>> DeleteLocation(
+        private static bool IsSnapshotReference(DbUpdateException error) =>
+            error.GetBaseException() is SqlException { Number: 547 } sql
+            && sql.Message.Contains("FK_InventorySnapshots_", StringComparison.Ordinal);
+
+        private static ProblemHttpResult SnapshotDeleteConflict() =>
+            TypedResults.Problem("Inventory history still references this record.", statusCode: StatusCodes.Status409Conflict);
+
+        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> DeleteLocation(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             int locationId)
@@ -78,8 +90,15 @@ namespace SupplySmart.Endpoints.Endpoints
                 return TypedResults.Unauthorized();
             }
 
-            var success = await locationService.DeleteLocationAsync(orgId, locationId, userEmail);
-            return success ? TypedResults.Ok() : TypedResults.NotFound();
+            try
+            {
+                var success = await locationService.DeleteLocationAsync(orgId, locationId, userEmail);
+                return success ? TypedResults.Ok() : TypedResults.NotFound();
+            }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
+            }
         }
 
         public static async Task<Results<Ok<IEnumerable<InventoryItemDto>>, UnauthorizedHttpResult, ProblemHttpResult>> GetContainerItems(
@@ -119,7 +138,7 @@ namespace SupplySmart.Endpoints.Endpoints
                 if (orgIdClaim == null || !int.TryParse(orgIdClaim, out var orgId)) return TypedResults.Unauthorized();
 
                 var room = await locationService.CreateRoomAsync(orgId, locationId, dto.Name);
-                return TypedResults.Ok(room);
+                return room is null ? StorageParentNotFound() : TypedResults.Ok(room);
             }
             catch (Exception ex)
             {
@@ -165,6 +184,10 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.DeleteRoomAsync(orgId, roomId);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error deleting room.");
@@ -185,7 +208,7 @@ namespace SupplySmart.Endpoints.Endpoints
                 if (orgIdClaim == null || !int.TryParse(orgIdClaim, out var orgId)) return TypedResults.Unauthorized();
 
                 var container = await locationService.CreateContainerAsync(orgId, roomId, dto.Name, dto.Kind, dto.ParentContainerId);
-                return TypedResults.Ok(container);
+                return container is null ? StorageParentNotFound() : TypedResults.Ok(container);
             }
             catch (Exception ex)
             {
@@ -231,6 +254,10 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.DeleteContainerAsync(orgId, containerId);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (DbUpdateException ex) when (IsSnapshotReference(ex))
+            {
+                return SnapshotDeleteConflict();
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error deleting container.");
@@ -238,7 +265,7 @@ namespace SupplySmart.Endpoints.Endpoints
             }
         }
 
-        public static async Task<Results<Ok<InventoryItemDto>, UnauthorizedHttpResult, ProblemHttpResult>> AddItem(
+        public static async Task<Results<Ok<InventoryItemDto>, BadRequest<object>, UnauthorizedHttpResult, ProblemHttpResult>> AddItem(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             ILogger<LocationEndpoints> logger,
@@ -252,7 +279,15 @@ namespace SupplySmart.Endpoints.Endpoints
                 var userEmail = claimsPrincipal.FindFirst(ClaimTypes.Email)?.Value ?? "system@supplysmart.com";
 
                 var item = await locationService.AddItemAsync(orgId, containerId, dto, userEmail);
-                return TypedResults.Ok(item);
+                return item is null ? StorageParentNotFound() : TypedResults.Ok(item);
+            }
+            catch (InventoryQuotaExceededException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
             }
             catch (Exception ex)
             {
@@ -261,7 +296,7 @@ namespace SupplySmart.Endpoints.Endpoints
             }
         }
 
-        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> MoveItem(
+        public static async Task<Results<Ok, BadRequest<object>, Conflict<object>, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> MoveItem(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             ILogger<LocationEndpoints> logger,
@@ -277,6 +312,18 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.MoveItemAsync(orgId, itemId, dto.TargetContainerId, dto.Quantity, dto.MinimumThreshold, userEmail);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                return TypedResults.Conflict<object>(new { message = "Stock changed during this request. Reload the inventory before trying again." });
+            }
+            catch (InventoryQuotaExceededException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error relocating item.");
@@ -284,7 +331,7 @@ namespace SupplySmart.Endpoints.Endpoints
             }
         }
 
-        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> UpdateItem(
+        public static async Task<Results<Ok, BadRequest<object>, Conflict<object>, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> UpdateItem(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             ILogger<LocationEndpoints> logger,
@@ -300,6 +347,14 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.UpdateItemAsync(orgId, itemId, dto, userEmail);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (ArgumentException ex)
+            {
+                return TypedResults.BadRequest<object>(new { message = ex.Message });
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return TypedResults.Conflict<object>(new { message = "Stock changed during this request. Reload the inventory before trying again." });
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Error updating item.");
@@ -307,7 +362,7 @@ namespace SupplySmart.Endpoints.Endpoints
             }
         }
 
-        public static async Task<Results<Ok, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> DeleteItem(
+        public static async Task<Results<Ok, Conflict<object>, NotFound, UnauthorizedHttpResult, ProblemHttpResult>> DeleteItem(
             ClaimsPrincipal claimsPrincipal,
             ILocationService locationService,
             ILogger<LocationEndpoints> logger,
@@ -322,8 +377,14 @@ namespace SupplySmart.Endpoints.Endpoints
                 var success = await locationService.DeleteItemAsync(orgId, itemId, userEmail);
                 return success ? TypedResults.Ok() : TypedResults.NotFound();
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                return TypedResults.Conflict<object>(new { message = "Stock changed during this request. Reload the inventory before trying again." });
+            }
             catch (Exception ex)
             {
+                if (ex is DbUpdateException update && IsSnapshotReference(update))
+                    return SnapshotDeleteConflict();
                 logger.LogError(ex, "Error deleting item.");
                 return TypedResults.Problem("An unexpected error occurred.");
             }

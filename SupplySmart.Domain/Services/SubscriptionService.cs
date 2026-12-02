@@ -10,6 +10,8 @@ using SupplySmart.Integrations.Models.DTO;
 
 namespace SupplySmart.Domain.Services
 {
+    public sealed class InvalidStripeWebhookException(Exception cause) : Exception("Invalid Stripe notification.", cause) { }
+
     public interface ISubscriptionService
     {
         Task<SubscriptionDetailsDto> GetSubscriptionDetailsAsync(int organizationId);
@@ -117,6 +119,19 @@ namespace SupplySmart.Domain.Services
                 throw new InvalidOperationException("Paid subscriptions are unavailable until Stripe billing is configured.");
             }
 
+            var linked = await GetOpenSubscriptionAsync(org);
+            if (linked is not null)
+            {
+                var flow = normalizedPlan == "Free"
+                    ? new Stripe.BillingPortal.SessionFlowDataOptions
+                    {
+                        Type = "subscription_cancel",
+                        SubscriptionCancel = new() { Subscription = linked.Id }
+                    }
+                    : PaidChangeFlow(linked, priceId!);
+                return await ConfirmPlanChangeAsync(linked.CustomerId, flow);
+            }
+
             if (normalizedPlan == "Free")
             {
                 ApplyLocalPlanUpdate(org, normalizedPlan, targetRoomsQuota, targetItemsQuota, userEmail);
@@ -182,19 +197,61 @@ namespace SupplySmart.Domain.Services
                 throw new InvalidOperationException("No active billing profile or customer ID found for this organization.");
             }
 
-            var options = new Stripe.BillingPortal.SessionCreateOptions
-            {
-                Customer = org.StripeCustomerId,
-                ReturnUrl = $"{_frontendUrl}/dashboard?tab=settings"
-            };
+            return new SubscriptionPortalResponseDto { PortalUrl = await CreatePortalUrlAsync(org.StripeCustomerId) };
+        }
 
-            var service = new Stripe.BillingPortal.SessionService(_stripe);
-            var portalSession = await service.CreateAsync(options);
+        private async Task<Stripe.Subscription?> GetOpenSubscriptionAsync(Organization org)
+        {
+            if (string.IsNullOrWhiteSpace(org.StripeSubscriptionId)) return null;
+            if (_stripe is null || string.IsNullOrWhiteSpace(org.StripeCustomerId))
+                throw new InvalidOperationException("Billing is unavailable for the linked subscription.");
 
-            return new SubscriptionPortalResponseDto
+            var linked = await new Stripe.SubscriptionService(_stripe).GetAsync(org.StripeSubscriptionId);
+            if (linked.Id != org.StripeSubscriptionId || linked.CustomerId != org.StripeCustomerId)
+                throw new InvalidOperationException("The billing profile does not match the linked subscription.");
+            return linked.Status is "canceled" or "incomplete_expired" ? null : linked;
+        }
+
+        private Stripe.BillingPortal.SessionFlowDataOptions PaidChangeFlow(Stripe.Subscription linked, string priceId)
+        {
+            if (linked.Items is not { HasMore: false, Data: [var item] } || string.IsNullOrEmpty(item.Id) || PaidPlanFor(linked) is null)
+                throw new InvalidOperationException("This subscription cannot be changed here. Open the billing portal to review it.");
+            if (item.Price.Id == priceId)
+                return new() { Type = "subscription_update", SubscriptionUpdate = new() { Subscription = linked.Id } };
+
+            return new()
             {
-                PortalUrl = portalSession.Url
+                Type = "subscription_update_confirm",
+                SubscriptionUpdateConfirm = new()
+                {
+                    Subscription = linked.Id,
+                    Items = [new() { Id = item.Id, Price = priceId, Quantity = item.Quantity }]
+                }
             };
+        }
+
+        private async Task<SubscriptionCheckoutResponseDto> ConfirmPlanChangeAsync(string customerId, Stripe.BillingPortal.SessionFlowDataOptions flow)
+        {
+            return new SubscriptionCheckoutResponseDto
+            {
+                UpdatedImmediately = false,
+                CheckoutUrl = await CreatePortalUrlAsync(customerId, flow),
+                Message = "Review the subscription change in Stripe."
+            };
+        }
+
+        private async Task<string> CreatePortalUrlAsync(string customerId, Stripe.BillingPortal.SessionFlowDataOptions? flow = null)
+        {
+            var returnUrl = $"{_frontendUrl}/dashboard?tab=settings";
+            if (flow is not null)
+                flow.AfterCompletion = new() { Type = "redirect", Redirect = new() { ReturnUrl = returnUrl } };
+            var session = await new Stripe.BillingPortal.SessionService(_stripe).CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
+            {
+                Customer = customerId,
+                ReturnUrl = returnUrl,
+                FlowData = flow
+            });
+            return session.Url;
         }
 
         public async Task<SubscriptionDetailsDto> VerifyAndSyncSessionAsync(int organizationId, string sessionId)
@@ -206,8 +263,17 @@ namespace SupplySmart.Domain.Services
 
         public async Task HandleStripeWebhookAsync(string jsonPayload, string stripeSignatureHeader)
         {
-            if (string.IsNullOrWhiteSpace(_webhookSecret)) return;
-            var stripeEvent = EventUtility.ConstructEvent(jsonPayload, stripeSignatureHeader, _webhookSecret);
+            if (string.IsNullOrWhiteSpace(_webhookSecret))
+                throw new InvalidOperationException("Stripe webhook signing is not configured.");
+            Event stripeEvent;
+            try
+            {
+                stripeEvent = EventUtility.ConstructEvent(jsonPayload, stripeSignatureHeader, _webhookSecret);
+            }
+            catch (Exception ex) when (ex is StripeException or Newtonsoft.Json.JsonException or ArgumentException or FormatException or OverflowException)
+            {
+                throw new InvalidStripeWebhookException(ex);
+            }
 
             if (stripeEvent.Type is "checkout.session.completed" or "checkout.session.async_payment_succeeded")
             {
@@ -216,51 +282,10 @@ namespace SupplySmart.Domain.Services
                     int.TryParse(orgId, out var organizationId) && !string.IsNullOrEmpty(session.Id))
                     await SyncPaidCheckoutAsync(organizationId, session.Id, "Stripe Webhook");
             }
-            else if (stripeEvent.Type == "customer.subscription.updated" || stripeEvent.Type == "customer.subscription.deleted")
+            else if ((stripeEvent.Type is "customer.subscription.updated" or "customer.subscription.deleted") &&
+                     stripeEvent.Data.Object is Stripe.Subscription subscription)
             {
-                var subscription = stripeEvent.Data.Object as Stripe.Subscription;
-                if (subscription != null)
-                {
-                    var org = await _context.Organizations.FirstOrDefaultAsync(o => o.StripeCustomerId == subscription.CustomerId);
-                    if (org != null)
-                    {
-                        // If subscription was deleted or explicitly canceled
-                        if (stripeEvent.Type == "customer.subscription.deleted" || subscription.Status == "canceled")
-                        {
-                            ApplyLocalPlanUpdate(org, "Free", 2, 50, "Stripe Webhook (Canceled)");
-                        }
-                        else if (subscription.Items?.Data != null && subscription.Items.Data.Count > 0)
-                        {
-                            var priceId = subscription.Items.Data[0].Price?.Id;
-                            string planName = "Free";
-                            int rooms = 2;
-                            int items = 50;
-
-                            if (priceId == _configuration["StripeSettings:StarterPriceId"])
-                            {
-                                planName = "Starter";
-                                rooms = 5;
-                                items = 250;
-                            }
-                            else if (priceId == _configuration["StripeSettings:ProfessionalPriceId"])
-                            {
-                                planName = "Professional";
-                                rooms = 15;
-                                items = 1500;
-                            }
-                            else if (priceId == _configuration["StripeSettings:EnterprisePriceId"])
-                            {
-                                planName = "Enterprise";
-                                rooms = 9999;
-                                items = 999999;
-                            }
-
-                            ApplyLocalPlanUpdate(org, planName, rooms, items, "Stripe Webhook (Updated)");
-                        }
-
-                        await _context.SaveChangesAsync();
-                    }
-                }
+                await SyncSubscriptionEventAsync(subscription, stripeEvent.Type == "customer.subscription.deleted");
             }
         }
 
@@ -300,6 +325,35 @@ namespace SupplySmart.Domain.Services
             }
 
             await SaveStripePlanAsync(org, subscription.Id, plan, "Active", actor);
+        }
+
+        private async Task SyncSubscriptionEventAsync(Stripe.Subscription signal, bool deleted)
+        {
+            if (string.IsNullOrWhiteSpace(signal.CustomerId) || string.IsNullOrWhiteSpace(signal.Id)) return;
+            var org = await _context.Organizations.AsNoTracking().SingleOrDefaultAsync(o =>
+                o.StripeCustomerId == signal.CustomerId && o.StripeSubscriptionId == signal.Id);
+            if (org is null || org.StripeCustomerId != signal.CustomerId || org.StripeSubscriptionId != signal.Id) return;
+
+            string plan = "Free";
+            string status = "Canceled";
+            if (!deleted)
+            {
+                if (_stripe is null) throw new InvalidOperationException("Stripe billing is unavailable.");
+                // Stripe may deliver updates out of order. Read the subscription as it exists now.
+                var current = await new Stripe.SubscriptionService(_stripe).GetAsync(signal.Id);
+                if (current.Id != signal.Id || current.CustomerId != signal.CustomerId) return;
+                if (current.Status is "active" or "trialing")
+                {
+                    plan = PaidPlanFor(current) ?? "Free";
+                    status = "Active";
+                }
+                else if (current.Status == "unpaid")
+                    status = "Unpaid";
+                else if (current.Status is not ("canceled" or "incomplete_expired"))
+                    return;
+            }
+
+            await SaveStripePlanAsync(org, signal.Id, plan, status, "Stripe Webhook");
         }
 
         private async Task SaveStripePlanAsync(Organization observed, string subscriptionId, string plan, string status, string actor)

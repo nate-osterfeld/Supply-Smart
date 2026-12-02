@@ -14,7 +14,10 @@ export class AuthService extends BaseApi implements IAuthService {
     public login = async (dto: LoginDto): Promise<AuthResponseDto> => {
         const response = await this.post<AuthResponseDto>(`${this.endpoint}/session/login`, dto, {
             headers: { [csrfHeader]: 'start-session' },
+            // A credential rejection belongs on the sign-in form, not in the expired-session interceptor.
+            validateStatus: status => status === 200 || status === 401,
         });
+        if (response.status === 401) throw new Error('Email or password is incorrect.');
         return response.data;
     };
 

@@ -1,5 +1,8 @@
 name: Deploy Dev Environment
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch: # Allows manual trigger via Github UI
   push:
@@ -15,13 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: dev
-      url: ${{ steps.get_url.outputs.app_url }}
+      url: ${{ vars.FRONTEND_URL || steps.get_url.outputs.app_url }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS_DEV }}
 
@@ -30,7 +35,7 @@ jobs:
           az acr login --name supplysmartACR
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
           file: ./Dockerfile
@@ -41,11 +46,12 @@ jobs:
         env:
           APP_NAME: supplysmart-dev
           IMAGE: supplysmartacr.azurecr.io/supplysmart-app:dev-${{ github.sha }}
-          FRONTEND_URL: https://supplysmart-dev.blackgrass-3604f914.eastus2.azurecontainerapps.io
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
           CONTAINER_APP_ENVIRONMENT: ${{ vars.CONTAINER_APP_ENVIRONMENT }}
           DATABASE_CONNECTION: ${{ secrets.AZURE_SQL_CONNECTION_STRING_DEV }}
           JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           STRIPE_STARTER_PRICE_ID: ${{ secrets.STRIPE_STARTER_PRICE_ID }}
           STRIPE_PROFESSIONAL_PRICE_ID: ${{ secrets.STRIPE_PROFESSIONAL_PRICE_ID }}
           STRIPE_ENTERPRISE_PRICE_ID: ${{ secrets.STRIPE_ENTERPRISE_PRICE_ID }}
@@ -55,6 +61,7 @@ jobs:
 
       - name: Get Deployment URL
         id: get_url
+        if: ${{ !vars.FRONTEND_URL }}
         run: |
           FQDN=$(az containerapp show \
             --name supplysmart-dev \

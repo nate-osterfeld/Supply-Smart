@@ -40,6 +40,7 @@ namespace SupplySmart.Endpoints.Configuration
             locationEndpoints.MapDelete("/{locationId}", LocationEndpoints.DeleteLocation)
                 .RequireAuthorization(policy => policy.RequireRole("Admin"))
                 .WithName("DeleteLocation")
+                .ProducesProblem(StatusCodes.Status409Conflict)
                 .WithDescription("Removes a physical facility location and logs an audit trail event.")
                 .Produces(StatusCodes.Status200OK)
                 .Produces(StatusCodes.Status404NotFound)
@@ -56,6 +57,7 @@ namespace SupplySmart.Endpoints.Configuration
                 .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"))
                 .Produces(StatusCodes.Status403Forbidden)
                 .WithName("CreateRoom")
+                .ProducesProblem(StatusCodes.Status404NotFound)
                 .WithDescription("Creates a new room within a specified physical location.")
                 .Produces<RoomDto>(StatusCodes.Status200OK)
                 .Produces(StatusCodes.Status401Unauthorized)
@@ -73,6 +75,7 @@ namespace SupplySmart.Endpoints.Configuration
                 .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"))
                 .Produces(StatusCodes.Status403Forbidden)
                 .WithName("DeleteRoom")
+                .ProducesProblem(StatusCodes.Status409Conflict)
                 .Produces(StatusCodes.Status200OK)
                 .Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status401Unauthorized);
@@ -81,6 +84,7 @@ namespace SupplySmart.Endpoints.Configuration
                 .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"))
                 .Produces(StatusCodes.Status403Forbidden)
                 .WithName("CreateContainer")
+                .ProducesProblem(StatusCodes.Status404NotFound)
                 .WithDescription("Creates a new storage bin or shelf inside a specified room.")
                 .Produces<ContainerDto>(StatusCodes.Status200OK)
                 .Produces(StatusCodes.Status401Unauthorized)
@@ -98,14 +102,17 @@ namespace SupplySmart.Endpoints.Configuration
                 .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"))
                 .Produces(StatusCodes.Status403Forbidden)
                 .WithName("DeleteContainer")
+                .ProducesProblem(StatusCodes.Status409Conflict)
                 .Produces(StatusCodes.Status200OK)
                 .Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status401Unauthorized);
 
             locationEndpoints.MapPost("/containers/{containerId}/items", LocationEndpoints.AddItem)
                 .WithName("AddItemToContainer")
+                .ProducesProblem(StatusCodes.Status404NotFound)
                 .WithDescription("Adds a new inventory item to a specific container and logs an audit trail event.")
                 .Produces<InventoryItemDto>(StatusCodes.Status200OK)
+                .Produces(StatusCodes.Status400BadRequest)
                 .Produces(StatusCodes.Status401Unauthorized)
                 .ProducesProblem(StatusCodes.Status500InternalServerError);
 
@@ -113,6 +120,8 @@ namespace SupplySmart.Endpoints.Configuration
                 .WithName("MoveItemBetweenContainers")
                 .WithDescription("Relocates an inventory item to a different container and records an immutable audit ledger entry.")
                 .Produces(StatusCodes.Status200OK)
+                .Produces(StatusCodes.Status400BadRequest)
+                .Produces(StatusCodes.Status409Conflict)
                 .Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status401Unauthorized)
                 .ProducesProblem(StatusCodes.Status500InternalServerError);
@@ -121,14 +130,18 @@ namespace SupplySmart.Endpoints.Configuration
                 .WithName("UpdateInventoryItem")
                 .WithDescription("Updates an existing inventory item's details and logs an audit trail event.")
                 .Produces(StatusCodes.Status200OK)
+                .Produces(StatusCodes.Status400BadRequest)
+                .Produces(StatusCodes.Status409Conflict)
                 .Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status401Unauthorized)
                 .ProducesProblem(StatusCodes.Status500InternalServerError);
 
             locationEndpoints.MapDelete("/items/{itemId}", LocationEndpoints.DeleteItem)
                 .WithName("DeleteInventoryItem")
+                .ProducesProblem(StatusCodes.Status409Conflict)
                 .WithDescription("Removes an inventory item from storage and logs an audit trail event.")
                 .Produces(StatusCodes.Status200OK)
+                .Produces(StatusCodes.Status409Conflict)
                 .Produces(StatusCodes.Status404NotFound)
                 .Produces(StatusCodes.Status401Unauthorized)
                 .ProducesProblem(StatusCodes.Status500InternalServerError);

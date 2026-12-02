@@ -24,6 +24,7 @@ public class InventoryItem
     public string LotNumber { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
     public ItemType Type { get; set; } = ItemType.Consumable;
+    public Guid Revision { get; set; } = Guid.NewGuid();
     public int Quantity { get; set; }
     public int MinimumThreshold { get; set; }
     public decimal UnitCost { get; set; }

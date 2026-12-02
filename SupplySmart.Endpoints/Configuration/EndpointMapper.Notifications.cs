@@ -27,6 +27,7 @@ public static partial class EndpointMapper
             .WithName("UpdateNotificationTemplate")
             .WithDescription("Saves and updates a specific inventory event notification template and additional recipient list.")
             .Produces<NotificationTemplateDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status500InternalServerError);
@@ -36,6 +37,7 @@ public static partial class EndpointMapper
             .WithName("SendTestNotificationAlert")
             .WithDescription("Dispatches a live test alert email populated with sample data to verify email delivery and recipient routing.")
             .Produces<object>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status500InternalServerError);

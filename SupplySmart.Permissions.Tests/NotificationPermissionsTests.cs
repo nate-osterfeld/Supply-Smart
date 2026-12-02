@@ -10,6 +10,22 @@ namespace SupplySmart.Tests;
 public class NotificationPermissionsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidRoutingIsRejectedBeforeSavingOrSending(bool testDelivery)
+    {
+        using var app = new SettingsApp();
+        using var admin = await app.SignIn(1);
+        var input = new { triggerType = NotificationService.TriggerLowStock, templateMarkdown = "Inventory", additionalRecipients = new[] { "missing-domain@" } };
+        using var response = testDelivery
+            ? await admin.PostAsJsonAsync("/api/settings/notifications/test", input)
+            : await admin.PutAsJsonAsync("/api/settings/notifications/", input);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, await app.ReadDb(db => db.NotificationTemplates.CountAsync()));
+        Assert.Empty(app.Email.Recipients);
+    }
+
+    [Theory]
     [InlineData(0, HttpStatusCode.Unauthorized)]
     [InlineData(3, HttpStatusCode.Forbidden)]
     [InlineData(4, HttpStatusCode.Forbidden)]
