@@ -24,9 +24,7 @@ namespace SupplySmart.Domain.Services
 
         public async Task<DashboardMetricsDto> GetMetricsAsync(int organizationId, int? locationId)
         {
-            // Base query scoped by tenant organization
-            var query = _context.InventoryItems
-                .Where(i => i.OrganizationId == organizationId);
+            var query = _context.ItemsInClinicStorage(organizationId).AsNoTracking();
 
             // Optional physical location filter via spatial room relation
             if (locationId.HasValue)
